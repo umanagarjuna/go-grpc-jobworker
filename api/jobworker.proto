@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package jobworker;
+
+option go_package = "github.com/teleport-jobworker/pkg/proto";
+
+import "google/protobuf/timestamp.proto";
+
+// JobWorker service provides an API to run arbitrary Linux processes
+// with resource controls and output streaming.
+service JobWorker {
+    // Start begins execution of a new job
+    rpc Start(StartRequest) returns (StartResponse);
+    
+    // Stop terminates a running job and all its child processes
+    rpc Stop(StopRequest) returns (StopResponse);
+    
+    // Status returns the current state of a job
+    rpc Status(StatusRequest) returns (StatusResponse);
+    
+    // StreamOutput streams the output of a job from the beginning
+    rpc StreamOutput(StreamOutputRequest) returns (stream OutputChunk);
+    
+    // List returns all jobs visible to the caller
+    rpc List(ListRequest) returns (ListResponse);
+}
+
+// ResourceLimits defines cgroup-based resource constraints for a job
+message ResourceLimits {
+    // CPU limit as percentage (1-100), 0 means unlimited
+    uint32 cpu_percent = 1;
+    
+    // Memory limit in bytes, 0 means unlimited
+    uint64 memory_bytes = 2;
+    
+    // Disk I/O read limit in bytes per second, 0 means unlimited
+    uint64 io_read_bps = 3;
+    
+    // Disk I/O write limit in bytes per second, 0 means unlimited
+    uint64 io_write_bps = 4;
+}
+
+// StartRequest contains parameters for starting a new job
+message StartRequest {
+    // Command to execute (required)
+    // First element is the executable, rest are arguments
+    repeated string command = 1;
+    
+    // Optional resource limits for the job
+    ResourceLimits limits = 2;
+}
+
+// StartResponse contains the result of starting a job
+message StartResponse {
+    // Unique identifier for the job
+    string job_id = 1;
+}
+
+// StopRequest identifies a job to stop
+message StopRequest {
+    // Job ID to stop
+    string job_id = 1;
+}
+
+// StopResponse confirms job termination
+message StopResponse {
+    // Empty on success, error returned via gRPC status
+}
+
+// StatusRequest identifies a job to query
+message StatusRequest {
+    // Job ID to query
+    string job_id = 1;
+}
+
+// JobState represents the current state of a job
+enum JobState {
+    JOB_STATE_UNSPECIFIED = 0;
+    JOB_STATE_RUNNING = 1;
+    JOB_STATE_COMPLETED = 2;
+    JOB_STATE_FAILED = 3;
+    JOB_STATE_STOPPED = 4;
+}
+
+// StatusResponse contains detailed job information
+message StatusResponse {
+    // Job ID
+    string job_id = 1;
+    
+    // Current state
+    JobState state = 2;
+    
+    // Command that was executed
+    repeated string command = 3;
+    
+    // Process ID (0 if not running)
+    int32 pid = 4;
+    
+    // Exit code (-1 if still running or killed)
+    int32 exit_code = 5;
+    
+    // When the job started
+    google.protobuf.Timestamp started_at = 6;
+    
+    // When the job finished (if completed)
+    google.protobuf.Timestamp finished_at = 7;
+    
+    // Resource limits applied to this job
+    ResourceLimits limits = 8;
+    
+    // Owner of the job (from client certificate CN)
+    string owner = 9;
+}
+
+// StreamOutputRequest identifies a job to stream output from
+message StreamOutputRequest {
+    // Job ID to stream output from
+    string job_id = 1;
+}
+
+// OutputChunk contains a piece of job output
+message OutputChunk {
+    // Raw output data (may be text or binary)
+    bytes data = 1;
+    
+    // Timestamp when this chunk was captured
+    google.protobuf.Timestamp timestamp = 2;
+}
+
+// ListRequest contains optional filters for listing jobs
+message ListRequest {
+    // If true, only return jobs owned by the caller
+    bool owned_only = 1;
+    
+    // If set, only return jobs in these states
+    repeated JobState states = 2;
+}
+
+// ListResponse contains a list of jobs
+message ListResponse {
+    // List of job summaries
+    repeated JobSummary jobs = 1;
+}
+
+// JobSummary contains brief job information for listing
+message JobSummary {
+    // Job ID
+    string job_id = 1;
+    
+    // Current state
+    JobState state = 2;
+    
+    // Command (first element only for brevity)
+    string command = 3;
+    
+    // Owner
+    string owner = 4;
+    
+    // When the job started
+    google.protobuf.Timestamp started_at = 5;
+}
